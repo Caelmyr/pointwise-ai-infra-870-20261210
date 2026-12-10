@@ -1,0 +1,21 @@
+{
+  "program": "B12",
+  "period": [
+    0,
+    100
+  ],
+  "allowance_wh": 100,
+  "meters": [
+    {
+      "meter": "A",
+      "origin": "meter-firmware",
+      "pulse_wh": 5,
+      "availability": [
+        [
+          30,
+          90
+        ]
+      ]
+    }
+  ]
+}
