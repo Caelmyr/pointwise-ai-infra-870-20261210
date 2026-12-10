@@ -81,7 +81,7 @@ def sample_anchors():
         for source,local in [('clock-west',44),('clock-east',60)]]}
 
 
-def sample_session(wh=15):
+def sample_session(wh=20):
     return {'program':'B12','session':'charge-12','meter':'A','source':'central-gate','period':[40,60],
             'expected_wh':wh,'expires':86}
 

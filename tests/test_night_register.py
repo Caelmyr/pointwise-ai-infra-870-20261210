@@ -17,6 +17,8 @@ class TestChecks(unittest.TestCase):
         result=demo(self.desk)
         self.assertEqual(result['recorded_wh'],15)
         self.assertEqual(result['receipt']['state'],'authorized')
+        self.assertEqual(result['receipt']['observed_wh'],20)
+        self.assertEqual(result['receipt']['basis']['basis'],'witnessed_clock')
         self.assertEqual(result['clock_evidence']['epochs'][0]['offsets']['median'],'2')
         self.assertEqual(Desk(self.path).operate('receipt',{'program':'B12','receipt':'night-12'}),result['receipt'])
 

@@ -30,14 +30,14 @@ class Assessment:
                 'observed_wh':self.observed_wh}
 
 
-def assessment(program, order, reference, evidence, audit):
-    amount = audit['metered_wh']
+def assessment(program, order, reference, evidence, settle):
+    amount = settle['attributed_wh']
     if order.evidence != evidence:
         state = 'stale_evidence'
     elif not reference.period.end <= order.now < reference.expires:
         state = 'outside_receipt_window'
-    elif audit['state'] != 'matched':
-        state = audit['state']
+    elif settle['state'] != 'matched':
+        state = settle['state']
     elif amount > program.allowance_wh:
         state = 'exceeds_allowance'
     else:

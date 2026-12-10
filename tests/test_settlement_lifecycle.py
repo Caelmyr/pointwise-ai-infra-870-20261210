@@ -52,7 +52,7 @@ class TestChecks(unittest.TestCase):
         self.assertEqual(self.desk.operate('hold-board',{'program':'B12'})['holds'],[])
 
     def test_period_end_and_expiry_eligibility_across_hold_states(self):
-        session=sample_session(20)
+        session=sample_session(25)
         self.desk.operate('authorize',session)
         for when,expected in [(59,'collecting'),(60,'reviewable'),(85,'reviewable'),(86,'expired')]:
             state=self.desk.operate('hold-board',{'program':'B12','now':when})
@@ -64,22 +64,27 @@ class TestChecks(unittest.TestCase):
     def test_reused_receipt_cannot_double_post(self):
         for session in ('charge-12','charge-13'):
             self.desk.operate('authorize',{**sample_session(),'session':session})
-        one=self.desk.operate('issue',sample_order())
+        extra=sample_anchors()
+        extra['label']='sync-second'
+        extra['anchors']=[{**row,'session':'charge-13'} for row in extra['anchors']]
+        self.desk.operate('anchors',extra)
+        one=self.desk.operate('issue',{**sample_order(3),'receipt':'night-12'})
         self.assertEqual(one['order']['receipt'],'night-12')
         with self.assertRaisesRegex(ValueError,'already assigned'):
-            self.desk.operate('issue',{**sample_order(),'session':'charge-13'})
+            self.desk.operate('issue',{**sample_order(3),'session':'charge-13','receipt':'night-12'})
         reply=self.desk.operate('receipt',{'program':'B12','session':'charge-13'})
         self.assertEqual(reply,{'session':'charge-13','state':'open','hold':None})
-        self.assertEqual(self.desk.operate('receipt',{'program':'B12'})['settled_wh'],15)
+        self.assertEqual(self.desk.operate('receipt',{'program':'B12'})['settled_wh'],20)
 
     def test_requested_allowance_guard_has_separate_rejection(self):
         other={**roster(),'program':'B13','allowance_wh':5}
         self.desk.operate('register',other)
         self.desk.operate('upload',{**sample_pulses(),'program':'B13'})
+        self.desk.operate('anchors',{**sample_anchors(),'program':'B13'})
         self.desk.operate('authorize',{**sample_session(),'program':'B13'})
-        assessment=self.desk.operate('issue',{**sample_order(1),'program':'B13'})
+        assessment=self.desk.operate('issue',{**sample_order(2),'program':'B13'})
         self.assertEqual(assessment['state'],'exceeds_allowance')
-        self.assertEqual(assessment['observed_wh'],15)
+        self.assertEqual(assessment['observed_wh'],20)
         self.assertEqual(self.desk.operate('receipt',{'program':'B13'})['settled_wh'],0)
 
     def test_immutable_reference_readable_at_older_evidence(self):
@@ -90,8 +95,8 @@ class TestChecks(unittest.TestCase):
         self.assertEqual(self.desk.operate('receipt',{**query,'evidence':1})['state'],'unissued')
         self.assertFalse(self.desk.operate('receipt',{**query,'evidence':1})['found_authorization'])
         with self.assertRaisesRegex(ValueError,'immutable'):
-            self.desk.operate('authorize',sample_session(20))
-        self.assertEqual(self.desk.operate('review',query)['reference']['expected_wh'],15)
+            self.desk.operate('authorize',sample_session(25))
+        self.assertEqual(self.desk.operate('review',query)['reference']['expected_wh'],20)
 
     def test_provenance_batches_replay_even_when_order_changes(self):
         previous=self.desk.operate('evidence',{'program':'B12','kind':'anchor'})['records'][0]
@@ -122,14 +127,17 @@ class TestChecks(unittest.TestCase):
         current['pulses']=[{**current['pulses'][2],'epoch':'boot2','seq':1},
                            {**current['pulses'][2],'revision':2,'discarded':True}]
         self.desk.operate('upload',current)
-        self.desk.operate('authorize',sample_session())
         visible=self.desk.operate('sequence',{'program':'B12','meter':'A','inventory':True})
         self.assertEqual(visible['epochs'],[{'epoch':'boot1','valid':3,'rejected':1},{'epoch':'boot2','valid':1,'rejected':0}])
-        issued=self.desk.operate('issue',sample_order(3))
+        self.desk.operate('anchors',{'program':'B12','label':'sync-restart','anchors':[
+            {'meter':'A','epoch':'boot2','source':'clock-west','local_second':56,'utc_second':54,'session':'charge-12'},
+            {'meter':'A','epoch':'boot2','source':'clock-east','local_second':58,'utc_second':56,'session':'charge-12'}]})
+        self.desk.operate('authorize',sample_session())
+        issued=self.desk.operate('issue',sample_order(4))
         self.assertEqual(issued['state'],'authorized')
-        self.assertEqual(issued['basis']['summary']['epochs'],{'boot1':2,'boot2':1})
+        self.assertEqual(issued['basis']['summary']['epochs'],{'boot1':3,'boot2':1})
         keys=self.desk.operate('receipt',{'program':'B12','session':'charge-12','reading_keys':True})['reading_keys']
-        self.assertEqual(keys,[['boot1',1],['boot1',2],['boot2',1]])
+        self.assertEqual(keys,[['boot1',1],['boot1',2],['boot1',4],['boot2',1]])
 
     def test_identical_epoch_names_in_other_meters_do_not_contaminate(self):
         config=roster()

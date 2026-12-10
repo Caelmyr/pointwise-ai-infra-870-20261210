@@ -3,6 +3,7 @@ import json
 from ..night_storage import service as night
 from ..usage_ledger.service import compare
 from .contracts import Order, assessment
+from .settlement import witnessed_settlement
 
 
 def read(db,name,session):
@@ -19,8 +20,12 @@ def review(db,name,session):
     program, evidence = night.load(db,name)
     reference, original = night.authorization(db,name,session)
     audit = compare(program,night.pulses(db,name,evidence),reference)
+    settle = witnessed_settlement(program,night.pulses(db,name,evidence),
+                                  night.anchors(db,name,evidence),reference)
+    view = {key: settle[key] for key in ('state','expected_wh','recorded_wh','attributed_wh',
+                                         'reasons','ranges','sequence_gaps')}
     return {'program':name,'reference':reference.export(),'authorization_evidence':original,'evidence':evidence,
-            'report':audit,'hold':held(db,name,session),'issued':read(db,name,session)}
+            'report':audit,'settlement':view,'hold':held(db,name,session),'issued':read(db,name,session)}
 
 
 def issue(db,name,payload):
@@ -32,18 +37,20 @@ def issue(db,name,payload):
         return prior
     program, evidence = night.load(db,name)
     reference,_ = night.authorization(db,name,order.session)
-    audit = compare(program,night.pulses(db,name,evidence),reference)
-    result = assessment(program,order,reference,evidence,audit)
+    settle = witnessed_settlement(program,night.pulses(db,name,evidence),
+                                  night.anchors(db,name,evidence),reference)
+    result = assessment(program,order,reference,evidence,settle)
+    details = {'reasons':settle['reasons'],'ranges':settle['ranges']}
     if result.state != 'authorized':
-        if result.state in ('mismatch','review'):
+        if result.state in ('mismatch','review','insufficient_evidence'):
             db.execute('INSERT INTO review_hold VALUES(?,?,?,?) ON CONFLICT(program,session) '
                        'DO UPDATE SET reason=excluded.reason,evidence=excluded.evidence',
                        (name,order.session,result.state,evidence))
-        return {'order':order.explain(),**result.export()}
+        return {'order':order.explain(),**result.export(),**details}
     duplicate = db.execute('SELECT session FROM statement WHERE program=? AND receipt=?',(name,order.receipt)).fetchone()
     if duplicate:
         raise ValueError('receipt ID is already assigned')
-    final = {'order':order.explain(),**result.export(),'basis':audit['result']}
+    final = {'order':order.explain(),**result.export(),**details,'basis':settle['result']}
     db.execute('INSERT INTO statement VALUES(?,?,?,?,?)',(name,order.session,order.receipt,evidence,night.enc(final)))
     db.execute('DELETE FROM review_hold WHERE program=? AND session=?',(name,order.session))
     return final
